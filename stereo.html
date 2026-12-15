@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>초음파 2D 지도</title>
+<style>
+  :root {
+    --bg: #090d12; --panel: #10161e; --panel2: #141c26; --line: #1f2a37;
+    --text: #e6edf3; --muted: #8a97a6; --up: #36d6c3; --down: #ff9a52;
+    --ok: #5ee08a; --warn: #ffcc4d; --bad: #ff6b6b;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; font-size: 15px; line-height: 1.5; padding: 16px 20px 32px; max-width: 1400px; margin: 0 auto; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  h1 .dot { color: var(--up); }
+  .sub { color: var(--muted); margin: 0; flex: 1; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+  nav a.on { color: var(--text); border-color: var(--up); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+  .panel-head b { color: var(--text); font-weight: 600; }
+  .map-wrap { position: relative; width: 100%; aspect-ratio: 2 / 1.08; border-radius: 8px; overflow: hidden; background: #0c1117; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .pf-wrap { height: 150px; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); align-items: center; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: -2px; border: 1px solid #ffffff55; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 12px; padding: 4px 10px; background: transparent; color: var(--muted); border: 0; cursor: pointer; }
+  .seg button.on { background: var(--panel2); color: var(--text); }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn { font: inherit; font-size: 15px; padding: 11px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; }
+  .btn.primary { background: var(--up); color: #04201c; border-color: transparent; font-weight: 700; }
+  .btn.stop { background: #2a3442; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .status { font-size: 14px; margin-top: 10px; }
+  .status.ok { color: var(--ok); } .status.warn { color: var(--warn); } .status.bad { color: var(--bad); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; margin-top: 10px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv span:nth-child(even) { font-family: var(--mono); text-align: right; }
+  .sl label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 2px; gap: 8px; }
+  .sl label span { color: var(--text); }
+  .sl + .sl { margin-top: 10px; }
+  input[type=range] { width: 100%; accent-color: var(--up); }
+  .help h2 { font-size: 15px; margin: 0 0 6px; }
+  .help ol, .help ul { margin: 0; padding-left: 20px; color: #c9d3dd; font-size: 14px; }
+  .help li { margin: 3px 0; }
+  .help .how { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  @media (max-width: 980px) {
+    body { padding: 12px 16px 28px; }
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>초음파 2D 지도<span class="dot">.</span></h1>
+    <p class="sub">왼쪽·오른쪽 스피커가 번갈아 초음파를 쏘고, 두 메아리 거리로 물체 위치를 찾습니다. 기기를 돌릴 필요 없습니다.</p>
+    <nav><a href="index.html">손동작 소나</a><a href="echo.html">박쥐 레이더</a><a href="stereo.html" class="on">초음파 2D</a><a href="depth.html">3D 공간</a><a href="room.html">방 지도</a></nav>
+  </header>
+
+  <div class="grid">
+    <div class="col">
+      <div class="panel">
+        <div class="panel-head">
+          <b>위에서 본 앞쪽 (1칸 = 1m)</b>
+          <span class="seg" id="viewSeg"><button data-v="static" class="on">정지한 물체</button><button data-v="motion">움직이는 것</button></span>
+        </div>
+        <div class="map-wrap"><canvas id="map"></canvas></div>
+        <div class="legend" style="margin-top:8px"><span><i style="background:#f2f4f7"></i>메아리 없음</span><span><i style="background:#b8bfc8"></i>이 호 어딘가에 메아리</span><span><i style="background:#1b2430"></i>물체 위치 추정</span><span><i style="background:#36d6c3"></i>왼쪽 스피커</span><span><i style="background:#ff9a52"></i>오른쪽 스피커</span><span><i style="background:#c08bff"></i>마이크(추정)</span><span><i style="background:#c8cdd4"></i>너무 가까워 측정 불가</span></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><b>메아리 세기 (경로 길이별)</b><span><span style="color:var(--up)">━</span> 왼쪽 스피커 · <span style="color:var(--down)">━</span> 오른쪽 스피커</span></div>
+        <div class="pf-wrap"><canvas id="pf"></canvas></div>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="panel">
+        <div class="btns">
+          <button class="btn primary" id="startBtn">시작</button>
+          <button class="btn" id="lrBtn">좌우 소리 확인</button>
+          <button class="btn" id="resetBtn" disabled>배경 다시 잡기</button>
+          <button class="btn" id="clearBtn" disabled>지도 지우기</button>
+        </div>
+        <div class="status" id="status">먼저 "좌우 소리 확인"으로 스피커가 따로 나오는지 보세요.</div>
+        <div class="kv">
+          <span>왼쪽 직접음</span><span id="kL">—</span>
+          <span>오른쪽 직접음</span><span id="kR">—</span>
+          <span>마이크 위치(추정)</span><span id="kMic">—</span>
+          <span>프레임</span><span id="kF">—</span>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="sl">
+          <label>두 스피커 사이 거리 <span class="mono" id="spanVal">28 cm</span></label>
+          <input type="range" id="span" min="15" max="40" step="1" value="28">
+        </div>
+        <div class="sl">
+          <label>보는 거리 <span class="mono" id="rangeVal">4.0 m</span></label>
+          <input type="range" id="range" min="1.5" max="6" step="0.5" value="4">
+        </div>
+        <div class="sl">
+          <label>송신 볼륨 <span class="mono" id="volVal">60%</span></label>
+          <input type="range" id="vol" min="5" max="100" step="1" value="60">
+        </div>
+        <div class="sl">
+          <label>진하기 <span class="mono" id="gainVal">보통</span></label>
+          <input type="range" id="gain" min="0" max="2" step="1" value="1">
+        </div>
+      </div>
+      <div class="panel help">
+        <h2>해 보기</h2>
+        <ol>
+          <li>"좌우 소리 확인"을 누릅니다. 삐 소리가 왼쪽 → 오른쪽 순서로 나와야 합니다.</li>
+          <li>둘 다 양쪽에서 나오면 Dolby 같은 음향 효과를 끕니다.</li>
+          <li>태블릿을 가로로 세워 책상 위에 둡니다.</li>
+          <li>시작을 누르고 <b>옆으로 비켜섭니다.</b> 태블릿 바로 뒤에 있으면 내가 지도에 찍힙니다.</li>
+          <li>"움직이는 것"으로 바꾸고 태블릿 앞을 걸어 봅니다.</li>
+        </ol>
+        <ul style="margin-top:8px;color:var(--muted)">
+          <li><b>앞뒤 구분이 안 됩니다.</b> 태블릿 뒤에 있는 물체도 앞쪽에 거울처럼 찍힙니다.</li>
+          <li>좌우 위치는 수십 cm씩 틀릴 수 있습니다. "대충 이쪽"입니다.</li>
+          <li>물체가 많으면 없는 곳에 가짜 점이 생길 수 있습니다.</li>
+        </ul>
+        <p class="how">원리: 왼쪽 스피커 "칙" → 잠시 뒤 오른쪽 스피커 "칙" → 마이크가 두 메아리를 따로 받음 → 물체까지 경로 길이 2개 → 두 길이가 동시에 맞는 위치를 진하게.</p>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+
+  const T = 4096;          // 한 주기(샘플). 48kHz에서 85ms
+  const D = 1800;          // 오른쪽 처프는 왼쪽보다 D 샘플 늦게 낸다
+  const C = 343;           // 음속 m/s
+  const CHIRP_SEC = 0.008;
+  const F1 = 17000, F2 = 21000;
+  const MIN_DIST = 0.35;   // 이보다 가까운 곳은 직접음에 묻힌다
+  const CELL = 0.05;       // 지도 칸 5cm
+
+  const st = {
+    mode: 'off', session: 0, ctx: null, stream: null, src: null, gain: null, tap: null, raf: 0, lastProc: 0,
+    fs: 48000, view: 'static', volume: 0.6,
+    Sre: null, Sim: null, re: new Float64Array(T), im: new Float64Array(T), timeBuf: null,
+    nL: -1, nR: -1, frames: 0, bgFrames: 0, glitches: 0, skipRun: 0,
+    K: 0, sL: null, sR: null, pL: null, pR: null, bgL: null, bgR: null, mL: null, mR: null, bgReady: false,
+    aL: null, aR: null, micX: 0, half: 0.14, dbL: 0, dbR: 0,
+    geomKey: '', cellK: null, nx: 0, ny: 0, map: null,
+  };
+  window.__stereo = st; // 디버그용
+
+  function setStatus(msg, kind) { const el = $('status'); el.textContent = msg; el.className = 'status' + (kind ? ' ' + kind : ''); }
+
+  // ---------- FFT ----------
+  function fft(re, im, inverse) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    const sgn = inverse ? 1 : -1;
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = (sgn * 2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < h; k++) {
+          const a = i + k, b = a + h;
+          const br = re[b] * cr - im[b] * ci, bi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - br; im[b] = im[a] - bi; re[a] += br; im[a] += bi;
+          const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+        }
+      }
+    }
+    if (inverse) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+  }
+
+  function makeChirp(fs) {
+    const n = Math.round(CHIRP_SEC * fs), out = new Float32Array(n), k = (F2 - F1) / (2 * CHIRP_SEC);
+    for (let i = 0; i < n; i++) {
+      const t = i / fs, w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1));
+      out[i] = w * Math.sin(2 * Math.PI * (F1 * t + k * t * t));
+    }
+    return out;
+  }
+
+  // ---------- 좌우 확인용 들리는 삐 소리 ----------
+  async function lrTest() {
+    const ctx = st.ctx || new AudioContext();
+    await ctx.resume();
+    const beep = (ch, at) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(), m = ctx.createChannelMerger(2);
+      o.frequency.value = 660; g.gain.value = 0;
+      o.connect(g); g.connect(m, 0, ch); m.connect(ctx.destination);
+      const t = ctx.currentTime + at;
+      g.gain.setTargetAtTime(0.3, t, 0.01); g.gain.setTargetAtTime(0, t + 0.35, 0.02);
+      o.start(t); o.stop(t + 0.6);
+    };
+    beep(0, 0.05); beep(1, 0.75);
+    setStatus('왼쪽 → 오른쪽 순서로 들렸나요? 양쪽에서 같이 들리면 음향 효과를 끄세요.');
+    if (!st.ctx) setTimeout(() => ctx.close(), 1800);
+  }
+
+  // ---------- 시작 / 정지 ----------
+  async function start() {
+    if (st.mode !== 'off') { stop(); return; }
+    const session = ++st.session;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setStatus('이 브라우저에서는 마이크를 쓸 수 없습니다.', 'bad'); return; }
+    setStatus('마이크 권한을 요청합니다…');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    } catch (e) { setStatus('마이크를 쓸 수 없습니다: ' + (e && e.message ? e.message : e), 'bad'); return; }
+    if (session !== st.session) { stream.getTracks().forEach((t) => t.stop()); return; }
+
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    await ctx.resume();
+    st.ctx = ctx; st.stream = stream; st.fs = ctx.sampleRate;
+    if (st.fs / 2 < 21500) setStatus('이 기기는 표본율이 낮아 고음이 잘립니다(' + st.fs + 'Hz).', 'warn');
+
+    // 마이크: 오디오 스레드가 최신 T개를 모아 둔다
+    const mic = ctx.createMediaStreamSource(stream);
+    const tap = ctx.createAnalyser();
+    tap.fftSize = T; tap.smoothingTimeConstant = 0;
+    mic.connect(tap);
+    st.tap = tap; st.timeBuf = new Float32Array(T);
+
+    // 스피커: 왼쪽 채널은 0에서, 오른쪽 채널은 D에서 처프
+    const chirp = makeChirp(st.fs);
+    const buf = ctx.createBuffer(2, T, st.fs);
+    const L = new Float32Array(T), R = new Float32Array(T);
+    L.set(chirp, 0); R.set(chirp, D);
+    buf.copyToChannel(L, 0); buf.copyToChannel(R, 1);
+    const tmpl = new Float32Array(T); tmpl.set(chirp, 0);
+    st.Sre = Float64Array.from(tmpl); st.Sim = new Float64Array(T); fft(st.Sre, st.Sim, false);
+
+    st.gain = ctx.createGain(); st.gain.gain.value = 0;
+    st.gain.channelCountMode = 'explicit'; st.gain.channelCount = 2; st.gain.channelInterpretation = 'discrete';
+    ctx.destination.channelInterpretation = 'discrete';
+    st.gain.connect(ctx.destination);
+    st.gain.gain.setTargetAtTime(st.volume, ctx.currentTime, 0.05);
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.loop = true; src.channelInterpretation = 'discrete';
+    src.connect(st.gain); src.start();
+    st.src = src;
+
+    st.K = D - 100; // 왼쪽 메아리 창이 오른쪽 처프와 겹치지 않는 최대 길이
+    for (const k of ['sL', 'sR', 'mL', 'mR', 'aL', 'aR']) st[k] = new Float64Array(st.K);
+    for (const k of ['pL', 'pR', 'bgL', 'bgR']) st[k] = new Float64Array(st.K * 2);
+    st.nL = st.nR = -1; st.frames = 0; st.bgFrames = 0; st.bgReady = false; st.geomKey = '';
+
+    st.mode = 'run';
+    $('startBtn').textContent = '정지'; $('startBtn').className = 'btn stop';
+    $('resetBtn').disabled = false; $('clearBtn').disabled = false;
+    setStatus('기준을 잡는 중… 2초만 조용히 있어 주세요.');
+    st.raf = requestAnimationFrame(loop);
+  }
+
+  function stop() {
+    st.session++;
+    cancelAnimationFrame(st.raf);
+    const { ctx, stream, gain } = st;
+    if (gain && ctx) gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
+    setTimeout(() => { try { ctx && ctx.close(); } catch (_) {} if (stream) stream.getTracks().forEach((t) => t.stop()); }, 200);
+    Object.assign(st, { mode: 'off', ctx: null, stream: null, src: null, gain: null, tap: null });
+    $('startBtn').textContent = '시작'; $('startBtn').className = 'btn primary';
+    $('resetBtn').disabled = true; $('clearBtn').disabled = true;
+    setStatus('정지했습니다.');
+  }
+
+  function loop(now) {
+    if (st.mode !== 'run') return;
+    st.raf = requestAnimationFrame(loop);
+    if (now - st.lastProc < 80) return;
+    st.lastProc = now;
+    st.tap.getFloatTimeDomainData(st.timeBuf);
+    if (processFrame() !== false) { buildMap(); draw(); }
+  }
+
+  // ---------- 한 주기 처리 ----------
+  const circ = (a) => ((a % T) + T) % T;
+  function peakNear(mag, center, rad) {
+    let best = -1, bi = center;
+    for (let d = -rad; d <= rad; d++) { const i = circ(center + d); if (mag[i] > best) { best = mag[i]; bi = i; } }
+    return bi;
+  }
+  // 포물선 보간으로 봉우리의 소수점 위치를 구한다
+  function subPeak(mag, i) {
+    const a = mag[circ(i - 1)], b = mag[i], c = mag[circ(i + 1)];
+    const den = a - 2 * b + c;
+    return i + (den < 0 ? (0.5 * (a - c)) / den : 0);
+  }
+
+  const mag = new Float64Array(T);
+  function processFrame() {
+    const { re, im, Sre, Sim, timeBuf } = st;
+    for (let i = 0; i < T; i++) { re[i] = timeBuf[i]; im[i] = 0; }
+    fft(re, im, false);
+    for (let k = 0; k < T; k++) {
+      const a = re[k], b = im[k], c = Sre[k], d = Sim[k];
+      const w = k === 0 || k === T / 2 ? 1 : k < T / 2 ? 2 : 0;
+      re[k] = (a * c + b * d) * w; im[k] = (b * c - a * d) * w;
+    }
+    fft(re, im, true);
+    let n0 = 0, best = -1;
+    for (let i = 0; i < T; i++) { mag[i] = re[i] * re[i] + im[i] * im[i]; if (mag[i] > best) { best = mag[i]; n0 = i; } }
+
+    // 가장 센 봉우리가 왼쪽인지 오른쪽인지: D 뒤에 짝이 있으면 왼쪽
+    const fwd = peakNear(mag, n0 + D, 40), back = peakNear(mag, n0 - D, 40);
+    let nL, nR;
+    if (mag[fwd] >= mag[back]) { nL = n0; nR = fwd; } else { nL = back; nR = n0; }
+    const dist = (a, b) => Math.min(Math.abs(a - b), T - Math.abs(a - b));
+    if (st.nL < 0 || dist(nL, st.nL) > 1) st.nL = nL;
+    if (st.nR < 0 || dist(nR, st.nR) > 1) st.nR = nR;
+
+    // 기하: 스피커는 x = ±half, 마이크는 그 사이 직선 위(x = micX)에 있다고 본다
+    const s = st.fs / C;
+    const half = Number($('span').value) / 200;
+    st.half = half;
+    const fL = subPeak(mag, st.nL), fR = subPeak(mag, st.nR);
+    let diff = (circ(fR - fL - D + T / 2) - T / 2) / s; // dR - dL (m)
+    diff = Math.max(-2 * half + 0.01, Math.min(2 * half - 0.01, diff));
+    const dL = half - diff / 2, dR = half + diff / 2;
+    st.micX = dL - half;
+    const eL = fL - dL * s, eR = fR - dR * s; // 각 처프를 낸 순간(샘플 위치)
+
+    const refL = [re[st.nL], im[st.nL]], refR = [re[st.nR], im[st.nR]];
+    const r2L = refL[0] ** 2 + refL[1] ** 2 || 1e-30, r2R = refR[0] ** 2 + refR[1] ** 2 || 1e-30;
+    st.dbL = 10 * Math.log10(r2L); st.dbR = 10 * Math.log10(r2R);
+
+    // 경로 길이 k 샘플(= 처프를 낸 뒤 k 샘플)의 복소 값, 직접음 기준으로 정규화
+    const K = st.K;
+    const fill = (e, ref, r2, out) => {
+      for (let k = 0; k < K; k++) {
+        const x = e + k, i0 = Math.floor(x), f = x - i0;
+        const a = circ(i0), b = circ(i0 + 1);
+        const cr = re[a] * (1 - f) + re[b] * f, ci = im[a] * (1 - f) + im[b] * f;
+        out[2 * k] = (cr * ref[0] + ci * ref[1]) / r2;
+        out[2 * k + 1] = (ci * ref[0] - cr * ref[1]) / r2;
+      }
+    };
+    fill(eL, refL, r2L, st.pL);
+    fill(eR, refR, r2R, st.pR);
+
+    // 입력이 끊긴 프레임은 버린다(장면 대부분이 한꺼번에 바뀜)
+    const k0 = Math.ceil(2 * MIN_DIST * s);
+    if (st.bgReady) {
+      let diffE = 0, refE = 0;
+      for (let k = k0; k < K; k++) {
+        for (const [p, bg] of [[st.pL, st.bgL], [st.pR, st.bgR]]) {
+          const dr = p[2 * k] - bg[2 * k], di = p[2 * k + 1] - bg[2 * k + 1];
+          diffE += dr * dr + di * di; refE += bg[2 * k] ** 2 + bg[2 * k + 1] ** 2;
+        }
+      }
+      if (diffE / (refE || 1e-30) > 0.5 && st.skipRun < 8) { st.glitches++; st.skipRun++; return false; }
+      if (st.skipRun >= 8) st.bgReady = false;
+      st.skipRun = 0;
+    }
+
+    const aS = st.frames < 5 ? 1 / (st.frames + 1) : 0.2, aB = 0.08;
+    const upd = (p, sPow, bg, m) => {
+      for (let k = 0; k < K; k++) {
+        const pr = p[2 * k], pi = p[2 * k + 1];
+        sPow[k] += (pr * pr + pi * pi - sPow[k]) * aS;
+        if (!st.bgReady) { bg[2 * k] = pr; bg[2 * k + 1] = pi; m[k] = 0; }
+        else {
+          const dr = pr - bg[2 * k], di = pi - bg[2 * k + 1];
+          m[k] += (dr * dr + di * di - m[k]) * 0.5;
+          bg[2 * k] += dr * aB; bg[2 * k + 1] += di * aB;
+        }
+      }
+    };
+    upd(st.pL, st.sL, st.bgL, st.mL);
+    upd(st.pR, st.sR, st.bgR, st.mR);
+    if (!st.bgReady) st.bgFrames = 0;
+    st.bgReady = true; st.bgFrames++; st.frames++;
+    if (st.frames === 25) setStatus('그리는 중. 진한 곳이 메아리가 돌아오는 곳입니다.', 'ok');
+    return true;
+  }
+
+  // ---------- 지도 만들기 ----------
+  function median(arr, a, b) { const s = Array.from(arr.subarray(a, b)).sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; }
+
+  function buildMap() {
+    const K = st.K, s = st.fs / C, k0 = Math.ceil(2 * MIN_DIST * s);
+    const motion = st.view === 'motion';
+    // 경로 길이별 메아리 크기(선형 진폭). dB로 하면 봉우리가 뭉툭해져 위치가 퍼진다.
+    for (const [src, out] of [[motion ? st.mL : st.sL, st.aL], [motion ? st.mR : st.sR, st.aR]]) {
+      for (let k = 0; k < K; k++) out[k] = Math.sqrt(src[k]);
+      const fl = median(out, k0, K);
+      for (let k = 0; k < K; k++) out[k] = k < k0 ? 0 : Math.max(0, out[k] - 3 * fl);
+    }
+    if (motion && st.bgFrames < 12) { st.aL.fill(0); st.aR.fill(0); }
+
+    // 칸마다 왼쪽·오른쪽 경로 길이를 미리 계산해 둔다(기하가 바뀔 때만)
+    const R = Number($('range').value);
+    const key = [R, st.half.toFixed(3), st.micX.toFixed(2), st.fs].join('|');
+    if (key !== st.geomKey) {
+      st.geomKey = key;
+      st.nx = Math.round((2 * R) / CELL); st.ny = Math.round(R / CELL);
+      st.cellK = new Int32Array(st.nx * st.ny * 2);
+      st.cellP = new Float32Array(st.nx * st.ny * 2);
+      st.map = new Float32Array(st.nx * st.ny);
+      st.heat = new Float32Array(st.nx * st.ny);
+      for (let j = 0; j < st.ny; j++) {
+        const y = (j + 0.5) * CELL;
+        for (let i = 0; i < st.nx; i++) {
+          const x = -R + (i + 0.5) * CELL;
+          const dM = Math.hypot(x - st.micX, y);
+          const idx = (j * st.nx + i) * 2;
+          if (Math.hypot(x, y) > R) { st.cellK[idx] = -1; continue; }
+          if (dM < MIN_DIST) { st.cellK[idx] = -2; continue; } // 너무 가까워 안 보이는 곳
+          const pL = Math.hypot(x + st.half, y) + dM, pR = Math.hypot(x - st.half, y) + dM;
+          st.cellK[idx] = Math.round(pL * s); st.cellK[idx + 1] = Math.round(pR * s);
+          st.cellP[idx] = pL; st.cellP[idx + 1] = pR;
+        }
+      }
+    }
+    // 두 메아리가 "동시에" 있는 곳만 진하게(둘 중 작은 값)
+    const { aL, aR, cellK, map } = st;
+    const look = (a, k) => (k < 1 || k >= K - 1 ? 0 : Math.max(a[k - 1], a[k], a[k + 1]));
+    for (let c = 0; c < map.length; c++) {
+      const kl = cellK[2 * c];
+      if (kl < 0) { map[c] = kl; continue; }
+      map[c] = Math.min(look(aL, kl), look(aR, cellK[2 * c + 1]));
+    }
+    locatePeaks(k0, Math.min(K - 2, Math.round((2 * R + 0.5) * s)), s);
+  }
+
+  // ---------- 봉우리 짝짓기: 왼쪽·오른쪽 경로 길이를 1cm 정밀도로 재서 교점에 점을 찍는다 ----------
+  function findPeaks(a, k0, k1, s) {
+    let mx = 0;
+    for (let k = k0; k <= k1; k++) if (a[k] > mx) mx = a[k];
+    const out = [];
+    if (mx <= 0) return out;
+    for (let k = k0 + 1; k < k1; k++) {
+      const v = a[k];
+      if (v < mx * 0.12 || v < a[k - 1] || v < a[k + 1]) continue;
+      let isMax = true;
+      for (let j = Math.max(k0, k - 10); j <= Math.min(k1, k + 10); j++) if (a[j] > v) { isMax = false; break; }
+      if (!isMax) continue;
+      const den = a[k - 1] - 2 * v + a[k + 1];
+      const kf = k + (den < 0 ? (0.5 * (a[k - 1] - a[k + 1])) / den : 0);
+      out.push({ path: kf / s, amp: v });
+    }
+    out.sort((p, q) => q.amp - p.amp);
+    return out.slice(0, 8);
+  }
+
+  function locatePeaks(k0, k1, s) {
+    const motion = st.view === 'motion';
+    const PL = findPeaks(st.aL, k0, k1, s), PR = findPeaks(st.aR, k0, k1, s);
+    const used = new Set(), pts = [];
+    const maxDiff = 2 * st.half + 0.04;
+    for (const l of PL) {
+      let best = -1, bestCost = Infinity;
+      PR.forEach((r, i) => {
+        if (used.has(i) || Math.abs(r.path - l.path) > maxDiff) return;
+        const cost = Math.abs(Math.log(r.amp / l.amp)) + Math.abs(r.path - l.path) * 2;
+        if (cost < bestCost) { bestCost = cost; best = i; }
+      });
+      if (best < 0) continue;
+      used.add(best);
+      const r = PR[best];
+      // 두 경로 길이에 가장 잘 맞는 칸
+      let bc = -1, be = Infinity;
+      const P = st.cellP;
+      for (let c = 0; c < st.map.length; c++) {
+        if (st.cellK[2 * c] < 0) continue;
+        const e = (P[2 * c] - l.path) ** 2 + (P[2 * c + 1] - r.path) ** 2;
+        if (e < be) { be = e; bc = c; }
+      }
+      if (bc >= 0 && be < 0.03 * 0.03) pts.push({ c: bc, w: Math.sqrt(l.amp * r.amp) });
+    }
+    st.points = pts.map((p) => ({ x: -Number($('range').value) + (p.c % st.nx + 0.5) * CELL, y: (Math.floor(p.c / st.nx) + 0.5) * CELL, w: p.w }));
+    // 열 지도: 점을 흐릿한 원으로 찍고, 오래된 것은 서서히 지운다
+    const H = st.heat, decay = motion ? 0.75 : 0.93;
+    for (let i = 0; i < H.length; i++) H[i] *= decay;
+    const wMax = pts.reduce((m, p) => Math.max(m, p.w), 0) || 1;
+    for (const p of pts) {
+      const cx = p.c % st.nx, cy = Math.floor(p.c / st.nx), w = p.w / wMax;
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const x = cx + dx, y = cy + dy;
+        if (x < 0 || y < 0 || x >= st.nx || y >= st.ny) continue;
+        H[y * st.nx + x] += w * Math.exp(-(dx * dx + dy * dy) / (2 * 1.6 * 1.6)) * (1 - decay) * 3;
+      }
+    }
+  }
+
+  // ---------- 그리기 ----------
+  const cellCv = document.createElement('canvas');
+  function draw() {
+    if (!st.map) return;
+    const { nx, ny, map } = st;
+    if (cellCv.width !== nx || cellCv.height !== ny) { cellCv.width = nx; cellCv.height = ny; }
+    const g0 = cellCv.getContext('2d');
+    const img = g0.createImageData(nx, ny);
+    // 지도에서 가장 센 곳을 기준으로, 그보다 DR dB 약한 곳까지 칠한다
+    const vals = []; for (let c = 0; c < map.length; c += 3) if (map[c] > 0) vals.push(map[c]);
+    vals.sort((x, y) => x - y);
+    const vmax = vals.length ? vals[Math.floor(vals.length * 0.995)] : 1;
+    const DR = [8, 14, 22][Number($('gain').value)];
+    let hMax = 0; for (let c = 0; c < st.heat.length; c++) if (st.heat[c] > hMax) hMax = st.heat[c];
+    hMax = Math.max(hMax * [0.9, 0.6, 0.35][Number($('gain').value)], 0.05);
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        const v = map[j * nx + i];
+        const p = ((ny - 1 - j) * nx + i) * 4; // 위쪽이 먼 곳
+        let r, g, b;
+        if (v === -1) { r = 12; g = 17; b = 23; } // 범위 밖
+        else if (v === -2) { r = 200; g = 205; b = 212; } // 너무 가까워 측정 불가
+        else {
+          const tb = v > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(v / vmax) + DR) / DR)) : 0;
+          const th = Math.min(1, st.heat[j * nx + i] / hMax);
+          const t = Math.max(tb * 0.3, th); // 흐린 회색 = 어딘가 이 호 위에 있음, 진한 점 = 위치 추정
+          r = 242 + (27 - 242) * t; g = 244 + (36 - 244) * t; b = 247 + (48 - 247) * t;
+        }
+        img.data[p] = r; img.data[p + 1] = g; img.data[p + 2] = b; img.data[p + 3] = 255;
+      }
+    }
+    g0.putImageData(img, 0, 0);
+
+    const cv = $('map'), dpr = window.devicePixelRatio || 1;
+    const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const g = cv.getContext('2d');
+    g.fillStyle = '#0c1117'; g.fillRect(0, 0, W, H);
+    const R = Number($('range').value);
+    const scale = Math.min(W / (2 * R), (H - 30 * dpr) / R); // px / m
+    const ox = W / 2, oy = H - 22 * dpr;
+    g.imageSmoothingEnabled = true;
+    g.drawImage(cellCv, ox - R * scale, oy - R * scale, 2 * R * scale, R * scale);
+    // 거리 원
+    g.strokeStyle = 'rgba(30,40,55,0.25)'; g.lineWidth = 1 * dpr;
+    g.fillStyle = '#5f6d7c'; g.font = 11 * dpr + 'px Consolas, monospace';
+    for (let m = 1; m <= R; m++) {
+      g.beginPath(); g.arc(ox, oy, m * scale, Math.PI, 2 * Math.PI); g.stroke();
+      g.fillText(m + 'm', ox + m * scale + 3 * dpr, oy - 3 * dpr);
+    }
+    // 기기와 스피커·마이크
+    g.fillStyle = '#e6edf3';
+    g.fillRect(ox - (st.half + 0.04) * scale, oy, (2 * st.half + 0.08) * scale, 6 * dpr);
+    const dot = (x, col) => { g.fillStyle = col; g.beginPath(); g.arc(ox + x * scale, oy + 3 * dpr, 5 * dpr, 0, Math.PI * 2); g.fill(); };
+    dot(-st.half, '#36d6c3'); dot(st.half, '#ff9a52'); dot(st.micX, '#c08bff');
+    g.fillStyle = '#8a97a6';
+    g.fillText('기기(가로) — 앞뒤 구분 안 됨: 뒤쪽 물체도 여기에 거울처럼 보임', 10 * dpr, H - 4 * dpr);
+
+    drawProfile();
+    $('kL').textContent = st.dbL.toFixed(0) + ' dB';
+    $('kR').textContent = st.dbR.toFixed(0) + ' dB';
+    $('kMic').textContent = (st.micX >= 0 ? '가운데서 오른쪽 ' : '가운데서 왼쪽 ') + Math.abs(st.micX * 100).toFixed(0) + ' cm';
+    $('kF').textContent = st.frames + (st.glitches ? ' (끊김 ' + st.glitches + ')' : '');
+  }
+
+  function drawProfile() {
+    const cv = $('pf'), dpr = window.devicePixelRatio || 1;
+    const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    const s = st.fs / C, R = Number($('range').value), kMax = Math.min(st.K - 1, Math.round(2 * R * s));
+    let maxV = 1e-12;
+    for (let k = 0; k <= kMax; k++) maxV = Math.max(maxV, st.aL[k], st.aR[k]);
+    g.strokeStyle = '#1f2a37'; g.fillStyle = '#5f6d7c'; g.font = 11 * dpr + 'px Consolas, monospace';
+    for (let m = 1; m <= 2 * R; m++) {
+      const x = (m * s / kMax) * W;
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke();
+      g.fillText('경로 ' + m + 'm', x + 3 * dpr, H - 4 * dpr);
+    }
+    for (const [a, col] of [[st.aL, '#36d6c3'], [st.aR, '#ff9a52']]) {
+      g.beginPath();
+      for (let px = 0; px <= W; px += dpr) {
+        const k = Math.round((px / W) * kMax);
+        const y = H - 16 * dpr - (Math.min(maxV, a[k]) / maxV) * (H - 24 * dpr);
+        if (px === 0) g.moveTo(px, y); else g.lineTo(px, y);
+      }
+      g.strokeStyle = col; g.lineWidth = 1.5 * dpr; g.stroke();
+    }
+  }
+
+  // ---------- 조작 ----------
+  $('startBtn').addEventListener('click', start);
+  $('lrBtn').addEventListener('click', lrTest);
+  $('resetBtn').addEventListener('click', () => { st.bgReady = false; st.frames = 0; setStatus('기준을 다시 잡는 중…'); });
+  $('clearBtn').addEventListener('click', () => { st.sL.fill(0); st.sR.fill(0); if (st.heat) st.heat.fill(0); st.frames = 0; });
+  $('viewSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    st.view = b.dataset.v;
+    for (const x of $('viewSeg').children) x.classList.toggle('on', x === b);
+  });
+  $('span').addEventListener('input', (e) => { $('spanVal').textContent = e.target.value + ' cm'; });
+  $('range').addEventListener('input', (e) => { $('rangeVal').textContent = Number(e.target.value).toFixed(1) + ' m'; });
+  $('vol').addEventListener('input', (e) => {
+    st.volume = Number(e.target.value) / 100; $('volVal').textContent = e.target.value + '%';
+    if (st.gain && st.ctx) st.gain.gain.setTargetAtTime(st.volume, st.ctx.currentTime, 0.03);
+  });
+  $('gain').addEventListener('input', (e) => { $('gainVal').textContent = ['연하게', '보통', '진하게'][e.target.value]; });
+
+  if (new URLSearchParams(location.search).has('autostart')) start();
+})();
+</script>
+</body>
+</html>
