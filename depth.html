@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D 공간 스캔</title>
+<style>
+  :root {
+    --bg: #090d12; --panel: #10161e; --panel2: #141c26; --line: #1f2a37;
+    --text: #e6edf3; --muted: #8a97a6; --up: #36d6c3; --down: #ff9a52;
+    --ok: #5ee08a; --warn: #ffcc4d; --bad: #ff6b6b;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; font-size: 15px; line-height: 1.5; padding: 20px 24px 40px; max-width: 1280px; margin: 0 auto; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  h1 .dot { color: var(--up); }
+  .sub { color: var(--muted); margin: 0; flex: 1; }
+  nav { display: flex; gap: 6px; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+  nav a.on { color: var(--text); border-color: var(--up); }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; margin-bottom: 8px; gap: 8px; }
+  .panel-head b { color: var(--text); font-weight: 600; }
+  .viewer { position: relative; height: 600px; border-radius: 8px; overflow: hidden; background: radial-gradient(ellipse at center, #0d141c, #05080c); }
+  .viewer canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  .viewer .hint { position: absolute; left: 10px; bottom: 10px; font-size: 12px; color: var(--muted); background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 4px; pointer-events: none; }
+  .viewer .stats { position: absolute; right: 10px; top: 10px; font: 12px var(--mono); color: #cdd6df; background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 4px; pointer-events: none; }
+  .empty-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; color: var(--muted); text-align: center; padding: 20px; pointer-events: none; }
+  .empty-msg b { color: var(--text); font-size: 18px; }
+  .drop { outline: 2px dashed var(--up); outline-offset: -8px; }
+  .thumb { position: relative; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; background: #000; }
+  .thumb video, .thumb canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .thumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .thumbs .cap { font-size: 12px; color: var(--muted); margin-top: 4px; text-align: center; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn { font: inherit; font-size: 14px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; }
+  .btn.primary { background: var(--up); color: #04201c; border-color: transparent; font-weight: 700; }
+  .btn.live { background: #ff6b6b; color: #2a0505; border-color: transparent; font-weight: 700; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .wide { grid-column: 1 / -1; }
+  .sl label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 2px; }
+  .sl label span { color: var(--text); }
+  .sl + .sl { margin-top: 10px; }
+  input[type=range] { width: 100%; accent-color: var(--up); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-top: 10px; }
+  .status { font-size: 14px; }
+  .status.ok { color: var(--ok); } .status.warn { color: var(--warn); } .status.bad { color: var(--bad); }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin-top: 6px; display: none; }
+  .bar.show { display: block; }
+  .bar div { height: 100%; width: 0; background: var(--up); transition: width .2s; }
+  .status-sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .help { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .help h2 { font-size: 15px; margin: 0 0 6px; }
+  .help ol, .help ul { margin: 0; padding-left: 20px; color: #c9d3dd; }
+  .help li { margin: 3px 0; }
+  .help .how { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  @media (max-width: 900px) {
+    body { padding: 14px 16px 30px; }
+    .grid, .help { grid-template-columns: 1fr; }
+    .viewer { height: 420px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+  <header>
+    <h1>3D 공간 스캔<span class="dot">.</span></h1>
+    <p class="sub">웹캠 사진 한 장을 AI가 읽고, 픽셀마다 거리를 추정해 3D로 세웁니다.</p>
+    <nav><a href="index.html">손동작 소나</a><a href="echo.html">박쥐 레이더</a><a href="depth.html" class="on">3D 공간</a><a href="room.html">방 지도</a></nav>
+  </header>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="panel-head"><b>3D 점구름</b><span>사진을 끌어다 놓아도 됩니다</span></div>
+      <div class="viewer" id="viewer">
+        <div class="empty-msg" id="emptyMsg"><b>아직 3D가 없습니다</b><span>오른쪽에서 카메라를 켜고 "찰칵 → 3D"를 누르세요.</span></div>
+        <div class="stats" id="stats"></div>
+        <div class="hint">드래그 = 돌리기 · 휠 = 확대 · 우클릭 드래그 = 이동</div>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="panel">
+        <div class="thumbs">
+          <div><div class="thumb"><video id="video" playsinline muted></video></div><div class="cap">카메라</div></div>
+          <div><div class="thumb"><canvas id="depthView"></canvas></div><div class="cap">AI 깊이 지도 (밝을수록 가까움)</div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="btns">
+          <button class="btn" id="camBtn">카메라 켜기</button>
+          <button class="btn primary" id="snapBtn" disabled>찰칵 → 3D</button>
+          <button class="btn" id="liveBtn" disabled>실시간 3D</button>
+          <button class="btn" id="fileBtn">사진 열기</button>
+          <button class="btn" id="resetView" disabled>시점 초기화</button>
+          <button class="btn" id="saveBtn" disabled>3D 파일 저장</button>
+        </div>
+        <input type="file" id="file" accept="image/*" hidden>
+        <div style="margin-top:12px">
+          <div class="status" id="status">카메라를 켜거나 사진을 여세요.</div>
+          <div class="bar" id="bar"><div id="barFill"></div></div>
+          <div class="status-sub mono" id="statusSub">처음 한 번 AI 모델(약 27~50MB)을 내려받습니다.</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="sl">
+          <label>깊이감 <span class="mono" id="depthVal">×6</span></label>
+          <input type="range" id="depth" min="2" max="15" step="0.5" value="6">
+        </div>
+        <div class="sl">
+          <label>점 크기 <span class="mono" id="sizeVal">1.0</span></label>
+          <input type="range" id="size" min="0.4" max="3" step="0.1" value="1">
+        </div>
+        <label class="check"><input type="checkbox" id="sway" checked> 천천히 흔들어 보기</label>
+        <label class="check"><input type="checkbox" id="edges" checked> 경계 잡티 지우기</label>
+      </div>
+    </div>
+  </div>
+
+  <div class="help">
+    <div class="panel">
+      <h2>해 보기</h2>
+      <ol>
+        <li>카메라를 켭니다.</li>
+        <li>방 안쪽이 넓게 보이게 노트북을 돌립니다.</li>
+        <li>"찰칵 → 3D"를 누릅니다. 처음에는 모델을 받느라 조금 걸립니다.</li>
+        <li>3D 화면을 마우스로 끌어 옆에서 봅니다. 책상·의자·벽이 앞뒤로 나뉩니다.</li>
+        <li>"실시간 3D"를 켜고 손을 흔들어 봅니다. 3D 속 손이 앞으로 튀어나옵니다.</li>
+      </ol>
+      <p class="how">원리: 사진 → AI(Depth Anything V2)가 픽셀마다 상대 거리 추정 → 카메라 화각으로 3D 좌표 계산 → 색을 입힌 점 수만 개.</p>
+    </div>
+    <div class="panel">
+      <h2>알아 둘 것</h2>
+      <ul>
+        <li>AI가 "추정"한 거리입니다. 실제 미터 값이 아닙니다. 깊이감 막대로 조절합니다.</li>
+        <li>카메라 한 대는 보이는 면만 압니다. 뒤로 돌리면 비어 있습니다.</li>
+        <li>사진은 이 컴퓨터 안에서만 처리됩니다. 어디에도 올라가지 않습니다.</li>
+        <li>실시간 속도는 그래픽카드(WebGPU)가 있으면 빠르고, 없으면 1~3초에 한 장입니다.</li>
+        <li>"3D 파일 저장"은 .ply 파일입니다. Blender·MeshLab에서 열 수 있습니다.</li>
+      </ul>
+    </div>
+  </div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { pipeline, env, RawImage } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+
+const $ = (id) => document.getElementById(id);
+const MODEL = 'onnx-community/depth-anything-v2-small';
+const MAX_SIDE = 518; // AI에 넣는 사진의 긴 변
+const MAX_POINTS = 160000;
+const FOV_DEG = 62; // 노트북 웹캠의 대략적인 가로 화각
+
+env.allowLocalModels = false;
+// 파일(file://)로 열면 브라우저 캐시를 못 쓸 수 있다 → 그때는 매번 받는다
+try { await caches.open('depth-probe'); } catch { env.useBrowserCache = false; }
+
+const st = { stream: null, live: false, busy: false, model: null, loading: null, device: '', last: null, points: 0, ms: 0 };
+window.__depth = st; // 디버그용
+
+function setStatus(msg, kind) { const el = $('status'); el.textContent = msg; el.className = 'status' + (kind ? ' ' + kind : ''); }
+function setSub(msg) { $('statusSub').textContent = msg; }
+
+// ---------- 3D 화면 ----------
+const viewer = $('viewer');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+viewer.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(55, 1, 0.01, 100);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+const group = new THREE.Group();
+scene.add(group);
+
+const geom = new THREE.BufferGeometry();
+const posArr = new Float32Array(MAX_POINTS * 3);
+const colArr = new Float32Array(MAX_POINTS * 3);
+const rgbBytes = new Uint8Array(MAX_POINTS * 3); // 저장용 sRGB
+geom.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+geom.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+geom.setDrawRange(0, 0);
+const mat = new THREE.PointsMaterial({ size: 0.012, vertexColors: true, sizeAttenuation: true });
+const cloud = new THREE.Points(geom, mat);
+cloud.frustumCulled = false;
+group.add(cloud);
+
+const toLinear = new Float32Array(256);
+for (let i = 0; i < 256; i++) { const c = i / 255; toLinear[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+
+let centerZ = -2;
+function resetView() {
+  camera.position.set(0, 0, 0.25);
+  controls.target.set(0, 0, centerZ);
+  controls.update();
+}
+resetView();
+
+function resize() {
+  const w = viewer.clientWidth, h = viewer.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(viewer);
+resize();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const t = clock.getElapsedTime();
+  if ($('sway').checked && st.points) {
+    // 점구름 가운데를 축으로 좌우로 흔든다
+    const a = Math.sin(t * 0.7) * 0.35;
+    group.position.set(0, 0, centerZ);
+    group.rotation.y = a;
+    cloud.position.set(0, 0, -centerZ);
+  } else {
+    group.rotation.y = 0; group.position.set(0, 0, 0); cloud.position.set(0, 0, 0);
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+
+// ---------- AI 모델 ----------
+async function getModel() {
+  if (st.model) return st.model;
+  if (st.loading) return st.loading;
+  st.loading = (async () => {
+    const files = {};
+    const progress = (p) => {
+      if (p.status === 'progress' && p.total) {
+        files[p.file] = [p.loaded, p.total];
+        let a = 0, b = 0;
+        for (const [l, t] of Object.values(files)) { a += l; b += t; }
+        $('bar').classList.add('show');
+        $('barFill').style.width = ((a / b) * 100).toFixed(1) + '%';
+        setSub('모델 받는 중 ' + (a / 1e6).toFixed(1) + ' / ' + (b / 1e6).toFixed(1) + ' MB');
+      }
+    };
+    let adapter = null;
+    try { adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null; } catch { adapter = null; }
+    const tries = [];
+    if (adapter) tries.push({ device: 'webgpu', dtype: adapter.features.has('shader-f16') ? 'fp16' : 'fp32' });
+    tries.push({ device: 'wasm', dtype: 'q8' });
+    let lastErr;
+    for (const opt of tries) {
+      try {
+        setStatus('AI 모델 준비 중… (' + (opt.device === 'webgpu' ? '그래픽카드' : 'CPU') + ')');
+        const m = await pipeline('depth-estimation', MODEL, { ...opt, progress_callback: progress });
+        st.model = m;
+        st.device = opt.device + '/' + opt.dtype;
+        $('bar').classList.remove('show');
+        setSub('AI 모델: ' + (opt.device === 'webgpu' ? '그래픽카드(WebGPU)' : 'CPU(WASM)') + ' · ' + opt.dtype);
+        return m;
+      } catch (e) { lastErr = e; console.warn('모델 실패', opt, e); }
+    }
+    st.loading = null;
+    throw lastErr;
+  })();
+  return st.loading;
+}
+
+// ---------- 사진 → 깊이 → 점구름 ----------
+const work = document.createElement('canvas');
+function drawToWork(src, sw, sh) {
+  const s = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+  work.width = Math.round(sw * s);
+  work.height = Math.round(sh * s);
+  const g = work.getContext('2d', { willReadFrequently: true });
+  g.drawImage(src, 0, 0, work.width, work.height);
+}
+
+async function runDepth() {
+  if (st.busy) return false;
+  st.busy = true;
+  try {
+    const model = await getModel();
+    const t0 = performance.now();
+    let img;
+    try { img = RawImage.fromCanvas(work); }
+    catch { img = await RawImage.fromBlob(await new Promise((r) => work.toBlob(r, 'image/png'))); }
+    const out = await model(img);
+    const pd = out.predicted_depth;
+    const dims = pd.dims;
+    const h = dims[dims.length - 2], w = dims[dims.length - 1];
+    st.ms = performance.now() - t0;
+    st.last = { data: Float32Array.from(pd.data), w, h };
+    buildCloud();
+    return true;
+  } catch (e) {
+    console.error(e);
+    setStatus('AI 처리 실패: ' + (e && e.message ? e.message : e), 'bad');
+    return false;
+  } finally {
+    st.busy = false;
+  }
+}
+
+const INFERNO = [[0, 0, 4], [40, 11, 84], [101, 21, 110], [159, 42, 99], [212, 72, 66], [245, 125, 21], [250, 193, 39], [252, 255, 164]];
+function inferno(u) {
+  const x = Math.max(0, Math.min(1, u)) * (INFERNO.length - 1);
+  const i = Math.min(INFERNO.length - 2, Math.floor(x)), t = x - i;
+  return INFERNO[i].map((c, k) => c + (INFERNO[i + 1][k] - c) * t);
+}
+
+function buildCloud() {
+  if (!st.last) return;
+  const { data, w, h } = st.last;
+  // 상대 깊이(클수록 가까움)를 2~98% 범위로 정규화
+  const sample = [];
+  const stride = Math.max(1, Math.floor(data.length / 6000));
+  for (let i = 0; i < data.length; i += stride) sample.push(data[i]);
+  sample.sort((a, b) => a - b);
+  const lo = sample[Math.floor(sample.length * 0.02)], hi = sample[Math.floor(sample.length * 0.98)];
+  const span = hi - lo || 1;
+
+  const pix = work.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, work.width, work.height).data;
+  const sx = work.width / w, sy = work.height / h;
+
+  // 깊이 지도 미리보기
+  const dv = $('depthView');
+  dv.width = w; dv.height = h;
+  const dctx = dv.getContext('2d');
+  const dimg = dctx.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    const c = inferno((data[i] - lo) / span);
+    dimg.data[i * 4] = c[0]; dimg.data[i * 4 + 1] = c[1]; dimg.data[i * 4 + 2] = c[2]; dimg.data[i * 4 + 3] = 255;
+  }
+  dctx.putImageData(dimg, 0, 0);
+
+  // 역깊이를 가까운 0.5m ~ 먼 0.5×깊이감 m 사이로 펼친다
+  const ratio = Number($('depth').value);
+  const near = 0.5, far = near * ratio;
+  const invN = 1 / near, invF = 1 / far;
+  const f = (w / 2) / Math.tan((FOV_DEG * Math.PI) / 360);
+  const step = Math.max(1, Math.round(Math.sqrt((w * h) / MAX_POINTS)));
+  const edges = $('edges').checked;
+  const dn = (i) => Math.max(0, Math.min(1, (data[i] - lo) / span));
+  let n = 0, zSum = 0;
+  for (let v = 0; v < h - step && n < MAX_POINTS; v += step) {
+    for (let u = 0; u < w - step && n < MAX_POINTS; u += step) {
+      const i = v * w + u;
+      const d = dn(i);
+      if (edges) {
+        // 앞뒤 물체 경계에서 허공에 뜬 점을 지운다
+        const g = Math.max(Math.abs(d - dn(i + step)), Math.abs(d - dn(i + step * w)));
+        if (g > 0.035 * step) continue;
+      }
+      const Z = 1 / (invF + d * (invN - invF));
+      posArr[n * 3] = ((u - w / 2) / f) * Z;
+      posArr[n * 3 + 1] = (-(v - h / 2) / f) * Z;
+      posArr[n * 3 + 2] = -Z;
+      const px = Math.min(work.width - 1, Math.round(u * sx)), py = Math.min(work.height - 1, Math.round(v * sy));
+      const p = (py * work.width + px) * 4;
+      rgbBytes[n * 3] = pix[p]; rgbBytes[n * 3 + 1] = pix[p + 1]; rgbBytes[n * 3 + 2] = pix[p + 2];
+      colArr[n * 3] = toLinear[pix[p]]; colArr[n * 3 + 1] = toLinear[pix[p + 1]]; colArr[n * 3 + 2] = toLinear[pix[p + 2]];
+      zSum += Z;
+      n++;
+    }
+  }
+  geom.setDrawRange(0, n);
+  geom.attributes.position.needsUpdate = true;
+  geom.attributes.color.needsUpdate = true;
+  mat.size = 0.0045 * step * Number($('size').value) * (far / 3);
+  const first = !st.points;
+  st.points = n;
+  if (first) { centerZ = -(zSum / Math.max(1, n)); resetView(); }
+  $('emptyMsg').style.display = n ? 'none' : '';
+  $('stats').textContent = n.toLocaleString() + '점 · ' + st.ms.toFixed(0) + 'ms · ' + st.device;
+  $('resetView').disabled = !n;
+  $('saveBtn').disabled = !n;
+}
+
+// ---------- 카메라 ----------
+async function startCam() {
+  if (st.stream) { stopCam(); return; }
+  try {
+    st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) {
+    setStatus('카메라를 쓸 수 없습니다: ' + (e && e.message ? e.message : e), 'bad');
+    return;
+  }
+  const v = $('video');
+  v.srcObject = st.stream;
+  await v.play();
+  $('camBtn').textContent = '카메라 끄기';
+  $('snapBtn').disabled = false;
+  $('liveBtn').disabled = false;
+  setStatus('카메라 켜짐. "찰칵 → 3D"를 누르세요.', 'ok');
+  getModel().then(() => { if (!st.busy && !st.points) setStatus('준비 완료. "찰칵 → 3D"를 누르세요.', 'ok'); }).catch(() => {});
+}
+
+function stopCam() {
+  st.live = false;
+  updateLiveBtn();
+  st.stream.getTracks().forEach((t) => t.stop());
+  st.stream = null;
+  $('video').srcObject = null;
+  $('camBtn').textContent = '카메라 켜기';
+  $('snapBtn').disabled = true;
+  $('liveBtn').disabled = true;
+}
+
+async function snap() {
+  const v = $('video');
+  if (!v.videoWidth) return;
+  drawToWork(v, v.videoWidth, v.videoHeight);
+  setStatus('AI가 거리를 읽는 중…');
+  if (await runDepth()) setStatus('완성. 3D 화면을 끌어서 옆에서 보세요.', 'ok');
+}
+
+function updateLiveBtn() {
+  const b = $('liveBtn');
+  b.textContent = st.live ? '실시간 멈추기' : '실시간 3D';
+  b.className = 'btn' + (st.live ? ' live' : '');
+}
+
+async function liveLoop() {
+  while (st.live && st.stream) {
+    const v = $('video');
+    drawToWork(v, v.videoWidth, v.videoHeight);
+    const ok = await runDepth();
+    if (!ok) { st.live = false; break; }
+    setStatus('실시간 3D · 초당 ' + (1000 / Math.max(1, st.ms)).toFixed(1) + '장', 'ok');
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  updateLiveBtn();
+}
+
+// ---------- 사진 파일 ----------
+async function openImage(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  drawToWork(img, img.naturalWidth, img.naturalHeight);
+  URL.revokeObjectURL(url);
+  st.points = 0; // 새 사진이면 시점을 다시 맞춘다
+  setStatus('AI가 거리를 읽는 중…');
+  if (await runDepth()) setStatus('완성. 3D 화면을 끌어서 옆에서 보세요.', 'ok');
+}
+
+// ---------- PLY 저장 ----------
+function savePly() {
+  const n = st.points;
+  const header = `ply\nformat binary_little_endian 1.0\nelement vertex ${n}\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n`;
+  const hb = new TextEncoder().encode(header);
+  const buf = new ArrayBuffer(hb.length + n * 15);
+  new Uint8Array(buf).set(hb);
+  const dv = new DataView(buf);
+  let o = hb.length;
+  for (let i = 0; i < n; i++) {
+    dv.setFloat32(o, posArr[i * 3], true); dv.setFloat32(o + 4, posArr[i * 3 + 1], true); dv.setFloat32(o + 8, posArr[i * 3 + 2], true);
+    dv.setUint8(o + 12, rgbBytes[i * 3]); dv.setUint8(o + 13, rgbBytes[i * 3 + 1]); dv.setUint8(o + 14, rgbBytes[i * 3 + 2]);
+    o += 15;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/octet-stream' }));
+  a.download = 'room-3d-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.ply';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------- 조작 ----------
+$('camBtn').addEventListener('click', startCam);
+$('snapBtn').addEventListener('click', snap);
+$('liveBtn').addEventListener('click', () => { st.live = !st.live; updateLiveBtn(); if (st.live) liveLoop(); });
+$('fileBtn').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', (e) => openImage(e.target.files[0]));
+$('resetView').addEventListener('click', resetView);
+$('saveBtn').addEventListener('click', savePly);
+$('depth').addEventListener('input', (e) => { $('depthVal').textContent = '×' + e.target.value; buildCloud(); });
+$('size').addEventListener('input', (e) => { $('sizeVal').textContent = Number(e.target.value).toFixed(1); buildCloud(); });
+$('edges').addEventListener('change', buildCloud);
+viewer.addEventListener('dragover', (e) => { e.preventDefault(); viewer.classList.add('drop'); });
+viewer.addEventListener('dragleave', () => viewer.classList.remove('drop'));
+viewer.addEventListener('drop', (e) => { e.preventDefault(); viewer.classList.remove('drop'); openImage(e.dataTransfer.files[0]); });
+
+if (new URLSearchParams(location.search).has('autotest')) {
+  (async () => { await startCam(); await new Promise((r) => setTimeout(r, 800)); await snap(); st.autotestDone = true; })();
+}
+</script>
+</body>
+</html>

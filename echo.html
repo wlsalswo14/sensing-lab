@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>박쥐 레이더</title>
+<style>
+  :root {
+    --bg: #090d12; --panel: #10161e; --panel2: #141c26; --line: #1f2a37;
+    --text: #e6edf3; --muted: #8a97a6; --up: #36d6c3; --down: #ff9a52;
+    --ok: #5ee08a; --warn: #ffcc4d; --bad: #ff6b6b;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; font-size: 15px; line-height: 1.5; padding: 20px 24px 40px; max-width: 1280px; margin: 0 auto; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  h1 .dot { color: var(--up); }
+  .sub { color: var(--muted); margin: 0; flex: 1; }
+  nav { display: flex; gap: 6px; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+  nav a.on { color: var(--text); border-color: var(--up); }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+  .panel-head b { color: var(--text); font-weight: 600; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .wf-wrap { position: relative; height: 400px; border-radius: 6px; overflow: hidden; background: #000; }
+  .ticks { position: absolute; inset: 0; pointer-events: none; }
+  .tick { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(255,255,255,.12); }
+  .tick span { position: absolute; left: 6px; top: -9px; font: 11px var(--mono); color: #cdd6df; background: rgba(0,0,0,.6); padding: 0 4px; border-radius: 3px; }
+  .wf-note { position: absolute; right: 8px; bottom: 8px; font-size: 12px; color: var(--muted); background: rgba(0,0,0,.6); padding: 1px 6px; border-radius: 4px; }
+  .pf-wrap { height: 190px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; font-size: 12px; padding: 4px 10px; background: transparent; color: var(--muted); border: 0; cursor: pointer; }
+  .seg button.on { background: var(--panel2); color: var(--text); }
+
+  .big { text-align: center; padding: 18px 14px; }
+  .big .lab { color: var(--muted); font-size: 13px; }
+  .big .val { font-size: 46px; font-weight: 700; font-family: var(--mono); line-height: 1.15; margin-top: 4px; }
+  .big .val small { font-size: 20px; color: var(--muted); margin-left: 4px; }
+  .big .hint { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .peaks { display: flex; flex-direction: column; gap: 6px; }
+  .pk { display: grid; grid-template-columns: 70px 1fr 54px; align-items: center; gap: 8px; font-size: 13px; }
+  .pk .d { font-family: var(--mono); font-weight: 600; }
+  .pk .bar { height: 8px; border-radius: 4px; background: #ffd166; opacity: .85; }
+  .pk .db { font-family: var(--mono); color: var(--muted); text-align: right; }
+  .empty { color: var(--muted); font-size: 13px; }
+
+  .controls { margin-top: 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 18px; align-items: center; }
+  .start-btn { font: inherit; font-size: 17px; font-weight: 700; padding: 12px 26px; border-radius: 10px; border: 0; cursor: pointer; background: var(--up); color: #04201c; }
+  .start-btn.stop { background: #2a3442; color: var(--text); }
+  .status.ok { color: var(--ok); } .status.warn { color: var(--warn); } .status.bad { color: var(--bad); }
+  .status-sub { color: var(--muted); font-size: 13px; }
+  .sliders { grid-column: 1 / -1; display: grid; grid-template-columns: auto repeat(2, minmax(0, 1fr)) auto; gap: 18px; align-items: end; }
+  .sl label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; gap: 10px; }
+  .sl label span { color: var(--text); }
+  input[type=range] { width: 100%; accent-color: var(--up); }
+  .btn { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; white-space: nowrap; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .help { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .help h2 { font-size: 15px; margin: 0 0 6px; }
+  .help ol, .help ul { margin: 0; padding-left: 20px; color: #c9d3dd; }
+  .help li { margin: 3px 0; }
+  .help .how { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  @media (max-width: 900px) {
+    body { padding: 14px 16px 30px; }
+    .grid, .help, .controls, .sliders { grid-template-columns: 1fr; }
+    .wf-wrap { height: 300px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>박쥐 레이더<span class="dot">.</span></h1>
+    <p class="sub">초음파 "칙"을 쏘고 메아리가 돌아오는 시간으로 거리를 잽니다.</p>
+    <nav><a href="index.html">손동작 소나</a><a href="echo.html" class="on">박쥐 레이더</a><a href="depth.html">3D 공간</a><a href="room.html">방 지도</a></nav>
+  </header>
+
+  <div class="grid">
+    <div class="col">
+      <div class="panel">
+        <div class="panel-head">
+          <b>거리-시간 지도</b>
+          <span class="seg" id="viewSeg"><button data-v="motion" class="on">움직임만</button><button data-v="static">전체 반사</button></span>
+        </div>
+        <div class="wf-wrap">
+          <canvas id="wf"></canvas>
+          <div class="ticks" id="ticks"></div>
+          <div class="wf-note">세로 = 노트북에서의 거리 · ← 과거 · 지금 →</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><b>메아리 세기 (거리별)</b><span><span style="color:#ffd166">━</span> 반사 · <span style="color:var(--up)">━</span> 움직임</span></div>
+        <div class="pf-wrap"><canvas id="pf"></canvas></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="panel big">
+        <div class="lab">움직이는 것까지 거리</div>
+        <div class="val" id="target">—</div>
+        <div class="hint" id="targetHint">시작을 누르세요</div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><b>정지한 반사체</b><span>벽·가구 후보</span></div>
+        <div class="peaks" id="peaks"><div class="empty">아직 없음</div></div>
+      </div>
+      <div class="panel big">
+        <div class="lab">가장 먼 반사</div>
+        <div class="val" id="far" style="font-size:32px">—</div>
+        <div class="hint">맞은편 벽일 가능성이 큽니다</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel controls">
+    <button class="start-btn" id="startBtn">시작</button>
+    <div>
+      <div class="status" id="status">시작을 누르면 마이크 권한을 묻습니다.</div>
+      <div class="status-sub mono" id="statusSub">스피커 소리를 켜고, 이어폰은 빼 주세요.</div>
+    </div>
+    <div class="sliders">
+      <div class="sl">
+        <label>주파수 대역</label>
+        <span class="seg" id="bandSeg"><button data-b="quiet">18–21.5k 조용</button><button data-b="balanced" class="on">17–21k 균형</button><button data-b="wide">15–21k 넓게</button></span>
+      </div>
+      <div class="sl">
+        <label>보는 거리 <span class="mono" id="rangeVal">4.0 m</span></label>
+        <input type="range" id="range" min="1" max="8" step="0.5" value="4">
+      </div>
+      <div class="sl">
+        <label>송신 볼륨 <span class="mono" id="volVal">50%</span></label>
+        <input type="range" id="vol" min="5" max="100" step="1" value="50">
+      </div>
+      <button class="btn" id="resetBtn" disabled>배경 다시 잡기</button>
+    </div>
+  </div>
+
+  <div class="help">
+    <div class="panel">
+      <h2>해 보기</h2>
+      <ol>
+        <li>노트북을 방 가운데 쪽으로 향하게 둡니다.</li>
+        <li>시작을 누르고 마이크를 허용합니다.</li>
+        <li>"전체 반사"로 바꾸면 벽·가구가 가로줄로 보입니다.</li>
+        <li>"움직임만"에서 다른 사람이 걸어가게 해 봅니다. 그 사람이 선으로 따라 움직입니다.</li>
+        <li>혼자라면 노트북 앞에서 천천히 뒷걸음질해 봅니다.</li>
+        <li>가만히 앉아 있어도 숨 쉬는 움직임이 희미하게 잡힐 수 있습니다.</li>
+      </ol>
+      <p class="how">원리: 짧은 소리(8ms, 고음으로 쓸어 올림) → 벽·사람에 반사 → 늦게 돌아올수록 멀리 있음 → 거리 = 지연 시간 × 343m/s ÷ 2</p>
+    </div>
+    <div class="panel">
+      <h2>알아 둘 것</h2>
+      <ul>
+        <li>거리는 정확하지만, 방향은 모릅니다. 마이크가 한 곳에 있기 때문입니다.</li>
+        <li>그래서 "2m에 뭔가 있다"까지만 압니다. 앞인지 옆인지는 모릅니다.</li>
+        <li>30cm 안쪽은 스피커 소리가 너무 커서 안 보입니다.</li>
+        <li>"틱틱" 소리가 들리면 "조용" 대역을 고르거나 볼륨을 낮춥니다.</li>
+        <li>안 잡히면: 마이크 "오디오 향상"과 스피커 Dolby 기능을 끕니다.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script src="echo.js"></script>
+</body>
+</html>

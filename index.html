@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>초음파 소나</title>
+<style>
+  :root {
+    --bg: #090d12;
+    --panel: #10161e;
+    --panel2: #141c26;
+    --line: #1f2a37;
+    --text: #e6edf3;
+    --muted: #8a97a6;
+    --up: #36d6c3;
+    --down: #ff9a52;
+    --ok: #5ee08a;
+    --warn: #ffcc4d;
+    --bad: #ff6b6b;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    font-size: 15px; line-height: 1.5;
+    padding: 20px 24px 40px; max-width: 1280px; margin: 0 auto;
+  }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  h1 .dot { color: var(--up); }
+  .sub { color: var(--muted); margin: 0; flex: 1; }
+  nav { display: flex; gap: 6px; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+  nav a.on { color: var(--text); border-color: var(--up); }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; margin-bottom: 8px; gap: 8px; }
+  .panel-head b { color: var(--text); font-weight: 600; }
+
+  .wf-wrap { position: relative; height: 420px; border-radius: 6px; overflow: hidden; background: #000; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .axis { position: absolute; left: 8px; font-size: 12px; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.55); pointer-events: none; }
+  .axis-top { top: 8px; color: var(--up); }
+  .axis-mid { top: 50%; transform: translateY(-50%); color: #fff; opacity: .8; }
+  .axis-bot { bottom: 8px; color: var(--down); }
+  .wf-time { position: absolute; right: 8px; bottom: 8px; font-size: 12px; color: var(--muted); background: rgba(0,0,0,.55); padding: 1px 6px; border-radius: 4px; }
+  .sp-wrap { height: 170px; }
+  .legend { display: flex; gap: 12px; align-items: center; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  .lg-now { background: #ffd166; }
+  .lg-base { background: #5b6b7d; }
+
+  .dir-panel { text-align: center; padding: 18px 14px; }
+  .dir-icon { font-size: 64px; line-height: 1; height: 70px; color: var(--muted); transition: color .12s, transform .12s; }
+  .dir-text { font-size: 22px; font-weight: 700; margin-top: 6px; }
+  .speed { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .meter { position: relative; height: 8px; background: var(--panel2); border-radius: 4px; margin-top: 14px; overflow: hidden; }
+  .meter-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--muted); border-radius: 4px; transition: width .06s linear; }
+  .meter-th { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #fff; opacity: .6; left: 40%; }
+  .meter-cap { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+  .gauge { position: relative; height: 210px; border-radius: 8px; background: linear-gradient(180deg, rgba(54,214,195,.10), rgba(255,154,82,.10)); border: 1px solid var(--line); }
+  .gauge::before { content: ""; position: absolute; left: 50%; top: 10px; bottom: 10px; width: 2px; transform: translateX(-50%); background: var(--line); }
+  .gauge .g-top, .gauge .g-bot { position: absolute; left: 10px; font-size: 12px; color: var(--muted); }
+  .gauge .g-top { top: 6px; }
+  .gauge .g-bot { bottom: 6px; }
+  .ball { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #fff, #9fb3c8 45%, #475569); box-shadow: 0 0 0 0 rgba(54,214,195,0); transition: box-shadow .15s; }
+  .ball.up { box-shadow: 0 0 18px 4px rgba(54,214,195,.65); }
+  .ball.down { box-shadow: 0 0 18px 4px rgba(255,154,82,.65); }
+
+  .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .count { background: var(--panel2); border-radius: 8px; padding: 8px 6px; text-align: center; }
+  .count .n { font-size: 26px; font-weight: 700; font-family: var(--mono); }
+  .count .l { font-size: 12px; color: var(--muted); }
+  .count.flash { animation: flash .5s ease-out; }
+  @keyframes flash { from { background: #2a3b4f; } to { background: var(--panel2); } }
+  .log { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; min-height: 92px; }
+  .chip { font-size: 13px; padding: 3px 8px; border-radius: 6px; background: var(--panel2); display: flex; justify-content: space-between; animation: pop .25s ease-out; }
+  .chip.push { border-left: 3px solid var(--up); }
+  .chip.pull { border-left: 3px solid var(--down); }
+  .chip.tap { border-left: 3px solid #c08bff; }
+  @keyframes pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+  .controls { margin-top: 14px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px 18px; align-items: center; }
+  .start-btn { font: inherit; font-size: 17px; font-weight: 700; padding: 12px 26px; border-radius: 10px; border: 0; cursor: pointer; background: var(--up); color: #04201c; }
+  .start-btn.stop { background: #2a3442; color: var(--text); }
+  .status { font-size: 15px; }
+  .status.ok { color: var(--ok); }
+  .status.warn { color: var(--warn); }
+  .status.bad { color: var(--bad); }
+  .status-sub { color: var(--muted); font-size: 13px; }
+  .sliders { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 18px; align-items: end; }
+  .sl label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .sl label span { color: var(--text); }
+  input[type=range] { width: 100%; accent-color: var(--up); }
+  .btns { display: flex; gap: 8px; }
+  .btn { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; white-space: nowrap; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .calib { grid-column: 1 / -1; display: none; }
+  .calib.show { display: block; }
+  .calib-bars { display: flex; gap: 6px; align-items: flex-end; height: 70px; }
+  .cb { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font-size: 11px; color: var(--muted); }
+  .cb .bar { width: 100%; max-width: 44px; background: #2b394a; border-radius: 3px 3px 0 0; min-height: 2px; }
+  .cb.pick .bar { background: var(--up); }
+  .cb.pick { color: var(--text); }
+
+  .help { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .help h2 { font-size: 15px; margin: 0 0 6px; }
+  .help ol, .help ul { margin: 0; padding-left: 20px; color: #c9d3dd; }
+  .help li { margin: 3px 0; }
+  .help .how { color: var(--muted); font-size: 13px; margin-top: 8px; }
+
+  @media (max-width: 900px) {
+    body { padding: 14px 16px 30px; }
+    .grid { grid-template-columns: 1fr; }
+    .sliders { grid-template-columns: 1fr; }
+    .help { grid-template-columns: 1fr; }
+    .controls { grid-template-columns: 1fr; }
+    .wf-wrap { height: 260px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>초음파 소나<span class="dot">.</span></h1>
+    <p class="sub">스피커로 안 들리는 고음을 내고, 손에 튕겨 돌아온 소리를 마이크로 듣습니다.</p>
+    <nav><a href="index.html" class="on">손동작 소나</a><a href="echo.html">박쥐 레이더</a><a href="depth.html">3D 공간</a><a href="room.html">방 지도</a></nav>
+  </header>
+
+  <div class="grid">
+    <div class="col">
+      <div class="panel">
+        <div class="panel-head"><b>도플러 스펙트로그램</b><span class="mono" id="fLabel">송신음 — kHz</span></div>
+        <div class="wf-wrap">
+          <canvas id="wf"></canvas>
+          <div class="axis axis-top">↑ 다가오는 반사음 (+Hz)</div>
+          <div class="axis axis-mid">송신음</div>
+          <div class="axis axis-bot">↓ 멀어지는 반사음 (−Hz)</div>
+          <div class="wf-time">← 과거 · 지금 →</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><b>현재 스펙트럼 (송신음 ±400Hz)</b><span class="legend"><span><i class="lg-now"></i>지금</span><span><i class="lg-base"></i>정지 기준선</span></span></div>
+        <div class="sp-wrap"><canvas id="sp"></canvas></div>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="panel dir-panel">
+        <div class="dir-icon" id="dirIcon">·</div>
+        <div class="dir-text" id="dirText">대기 중</div>
+        <div class="speed mono" id="speed">— cm/s</div>
+        <div class="meter"><div class="meter-fill" id="meterFill"></div><div class="meter-th"></div></div>
+        <div class="meter-cap"><span>반사 세기</span><span>감지 문턱 ↑</span></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><b>손 위치 (속도로 추정)</b></div>
+        <div class="gauge">
+          <div class="g-top">노트북 쪽</div>
+          <div class="g-bot">내 쪽</div>
+          <div class="ball" id="ball"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="counts">
+          <div class="count" id="cPush"><div class="n">0</div><div class="l">밀기</div></div>
+          <div class="count" id="cPull"><div class="n">0</div><div class="l">당기기</div></div>
+          <div class="count" id="cTap"><div class="n">0</div><div class="l">탭</div></div>
+        </div>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel controls">
+    <button class="start-btn" id="startBtn">시작</button>
+    <div>
+      <div class="status" id="status">시작을 누르면 마이크 권한을 묻습니다.</div>
+      <div class="status-sub mono" id="statusSub">스피커 소리를 켜고, 이어폰은 빼 주세요.</div>
+    </div>
+    <div class="sliders">
+      <div class="sl">
+        <label>송신 주파수 <span class="mono" id="freqVal">19.0 kHz</span></label>
+        <input type="range" id="freq" min="15000" max="22000" step="100" value="19000">
+      </div>
+      <div class="sl">
+        <label>송신 볼륨 <span class="mono" id="volVal">35%</span></label>
+        <input type="range" id="vol" min="5" max="100" step="1" value="35">
+      </div>
+      <div class="sl">
+        <label>감도 <span class="mono" id="sensVal">10</span></label>
+        <input type="range" id="sens" min="0" max="14" step="1" value="10">
+      </div>
+      <div class="btns">
+        <button class="btn" id="recalBtn" disabled>주파수 다시 찾기</button>
+        <button class="btn" id="rebaseBtn" disabled>기준 다시 잡기</button>
+      </div>
+    </div>
+    <div class="calib" id="calib">
+      <div class="panel-head"><b>주파수별 수신 세기 (SNR)</b><span id="calibNote"></span></div>
+      <div class="calib-bars" id="calibBars"></div>
+    </div>
+  </div>
+
+  <div class="help">
+    <div class="panel">
+      <h2>해 보기</h2>
+      <ol>
+        <li>노트북 스피커 소리를 켭니다. 이어폰·블루투스는 뺍니다.</li>
+        <li>시작을 누르고 마이크를 허용합니다.</li>
+        <li>약 5초간 주파수를 찾고 기준을 잡습니다. 이때는 가만히 있습니다.</li>
+        <li>키보드 위 10~30cm에서 손을 화면 쪽으로 밀었다 당깁니다.</li>
+        <li>뒤로 물러나서 몸 전체를 앞뒤로 움직여 봅니다. 몸도 잡힙니다.</li>
+      </ol>
+      <p class="how">원리: 송신음 → 손에 반사 → 손이 다가오면 반사음이 살짝 높아짐(도플러) → 그 차이로 방향과 속도 계산.</p>
+    </div>
+    <div class="panel">
+      <h2>안 될 때</h2>
+      <ul>
+        <li>SNR 막대가 다 낮으면: Windows 볼륨을 올립니다.</li>
+        <li>설정 → 시스템 → 소리 → 마이크 → "오디오 향상"을 끕니다.</li>
+        <li>스피커의 Dolby·오디오 향상 기능도 끕니다.</li>
+        <li>가만히 있어도 감지되면: 감도를 낮추거나 "기준 다시 잡기"를 누릅니다.</li>
+        <li>18kHz 근처는 젊은 사람이나 반려동물에게 들릴 수 있습니다.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script src="dsp.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

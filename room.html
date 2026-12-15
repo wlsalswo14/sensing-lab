@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>방 지도</title>
+<style>
+  :root {
+    --bg: #090d12; --panel: #10161e; --panel2: #141c26; --line: #1f2a37;
+    --text: #e6edf3; --muted: #8a97a6; --up: #36d6c3; --down: #ff9a52;
+    --ok: #5ee08a; --warn: #ffcc4d; --bad: #ff6b6b;
+    --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body { font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; font-size: 15px; line-height: 1.5; padding: 16px 20px 32px; max-width: 1400px; margin: 0 auto; -webkit-user-select: none; user-select: none; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+  h1 .dot { color: var(--up); }
+  .sub { color: var(--muted); margin: 0; flex: 1; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; }
+  nav a.on { color: var(--text); border-color: var(--up); }
+
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; margin-bottom: 8px; gap: 8px; }
+  .panel-head b { color: var(--text); font-weight: 600; }
+  .map-wrap { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: calc(100vh - 140px); margin: 0 auto; border-radius: 8px; overflow: hidden; background: #d9dde2; }
+  .map-wrap canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); align-items: center; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: -2px; border: 1px solid #ffffff55; }
+  .cam { position: relative; aspect-ratio: 4 / 3; border-radius: 6px; overflow: hidden; background: #000; }
+  .cam video, .cam canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cam canvas { opacity: 0.55; mix-blend-mode: normal; }
+  .cam .tag { position: absolute; left: 6px; top: 6px; font-size: 11px; background: rgba(0,0,0,.6); padding: 1px 6px; border-radius: 4px; color: #cdd6df; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn { font: inherit; font-size: 15px; padding: 11px 12px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; }
+  .btn.primary { background: var(--up); color: #04201c; border-color: transparent; font-weight: 700; }
+  .btn.stop { background: #2a3442; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .status { font-size: 14px; margin-top: 10px; }
+  .status.ok { color: var(--ok); } .status.warn { color: var(--warn); } .status.bad { color: var(--bad); }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; margin-top: 6px; display: none; }
+  .bar.show { display: block; }
+  .bar div { height: 100%; width: 0; background: var(--up); transition: width .2s; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13px; margin-top: 10px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv span:nth-child(even) { font-family: var(--mono); text-align: right; }
+  .sl label { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-bottom: 2px; }
+  .sl label span { color: var(--text); }
+  .sl + .sl { margin-top: 10px; }
+  input[type=range] { width: 100%; accent-color: var(--up); }
+  select { font: inherit; font-size: 13px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-top: 10px; }
+  .help h2 { font-size: 15px; margin: 0 0 6px; }
+  .help ol, .help ul { margin: 0; padding-left: 20px; color: #c9d3dd; font-size: 14px; }
+  .help li { margin: 3px 0; }
+  @media (max-width: 980px) {
+    body { padding: 12px 16px 28px; }
+    .grid { grid-template-columns: 1fr; }
+    .map-wrap { max-height: none; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>방 지도<span class="dot">.</span></h1>
+    <p class="sub">태블릿을 들고 제자리에서 한 바퀴 돌면, 물체가 있는 곳이 진하게 칠해집니다.</p>
+    <nav><a href="index.html">손동작 소나</a><a href="echo.html">박쥐 레이더</a><a href="depth.html">3D 공간</a><a href="room.html" class="on">방 지도</a></nav>
+  </header>
+
+  <div class="grid">
+    <div class="panel">
+      <div class="panel-head">
+        <b>위에서 본 방 (1칸 = 1m)</b>
+        <span class="legend"><span><i style="background:#1b2430"></i>물체</span><span><i style="background:#f7f8fa"></i>빈 바닥</span><span><i style="background:#d9dde2"></i>아직 모름</span></span>
+      </div>
+      <div class="map-wrap"><canvas id="map"></canvas></div>
+    </div>
+
+    <div class="col">
+      <div class="panel">
+        <div class="cam"><video id="video" playsinline muted></video><canvas id="depthView"></canvas><span class="tag">카메라 + AI 거리(밝을수록 가까움)</span></div>
+        <div class="btns" style="margin-top:10px">
+          <button class="btn primary" id="startBtn">시작</button>
+          <button class="btn" id="clearBtn">지도 지우기</button>
+        </div>
+        <div class="status" id="status">시작을 누르면 카메라와 방향 센서를 씁니다.</div>
+        <div class="bar" id="bar"><div id="barFill"></div></div>
+        <div class="kv">
+          <span>바라보는 방향</span><span id="kHeading">—</span>
+          <span>카메라 높이(자동)</span><span id="kHeight">—</span>
+          <span>처리 속도</span><span id="kFps">—</span>
+          <span>AI</span><span id="kModel">—</span>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="sl">
+          <label>보는 거리 <span class="mono" id="rangeVal">5.0 m</span></label>
+          <input type="range" id="range" min="2" max="8" step="0.5" value="5">
+        </div>
+        <div class="sl">
+          <label>카메라 화각 <span class="mono" id="fovVal">68°</span></label>
+          <input type="range" id="fov" min="45" max="100" step="1" value="68">
+        </div>
+        <label class="check"><input type="checkbox" id="headUp"> 내가 보는 방향을 항상 위로</label>
+        <label class="check"><input type="checkbox" id="heightColor" checked> 낮은 물체(책상·의자)는 주황으로</label>
+      </div>
+      <div class="panel help">
+        <h2>해 보기</h2>
+        <ol>
+          <li>태블릿을 가로로 세워 가슴 높이에 듭니다. 뒷면 카메라가 앞을 보게 합니다.</li>
+          <li>시작을 누르고 카메라를 허용합니다.</li>
+          <li>제자리에서 <b>아주 천천히</b> 한 바퀴 돕니다. (한 바퀴에 30초 이상)</li>
+          <li>바닥이 조금 보이게 살짝 아래를 향하면 더 잘 됩니다.</li>
+        </ol>
+        <ul style="margin-top:8px;color:var(--muted)">
+          <li>제자리 회전만 됩니다. 걸어 다니면 지도가 어긋납니다.</li>
+          <li>거리는 AI 추정이라 수십 cm씩 틀릴 수 있습니다.</li>
+          <li>영상은 태블릿 안에서만 처리됩니다.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+import { pipeline, env, RawImage } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+
+const $ = (id) => document.getElementById(id);
+// 실제 미터 단위로 거리를 내는 실내용 모델(Depth Anything V2 Metric Indoor Small)
+const MODEL = 'ogasurfproject/yakumo-depth-metric-indoor-small';
+const CELL = 0.05; // 지도 한 칸 = 5cm
+const N = 280; // 280칸 = 14m
+const HIT = 0.9, MISS = 0.35, LMIN = -3, LMAX = 6;
+
+// 같은 서버의 ./models/ 에 모델이 있으면 그걸 쓰고, 없으면 인터넷에서 받는다
+env.allowLocalModels = location.protocol !== 'file:' && !location.hostname.endsWith('github.io');
+env.localModelPath = new URL('./models/', location.href).href;
+try { await caches.open('room-probe'); } catch { env.useBrowserCache = false; }
+
+const st = {
+  running: false, stream: null, model: null, loading: null, device: '',
+  ori: { alpha: null, beta: 90, gamma: 0, ok: false }, heading0: null,
+  camH: 1.2, camHn: 0, fps: 0, ms: 0, frames: 0, lastDepth: null,
+  logOdds: new Float32Array(N * N), maxH: new Float32Array(N * N), stamp: new Int32Array(N * N), frameId: 1,
+};
+window.__room = st; // 디버그용
+
+function setStatus(msg, kind) { const el = $('status'); el.textContent = msg; el.className = 'status' + (kind ? ' ' + kind : ''); }
+
+// ---------- 방향 센서 ----------
+// W3C 규약: 세계 좌표 x=동, y=북, z=위. R = Rz(alpha)·Rx(beta)·Ry(gamma)
+// 뒷면 카메라는 기기 -z 방향을 본다.
+function forwardFrom(o) {
+  const d = Math.PI / 180;
+  const a = (o.alpha || 0) * d, b = (o.beta == null ? 90 : o.beta) * d, g = (o.gamma || 0) * d;
+  const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cg = Math.cos(g), sg = Math.sin(g);
+  return [-(ca * sg + sa * sb * cg), -(sa * sg - ca * sb * cg), -cb * cg];
+}
+function onOri(e) {
+  if (e.alpha == null && e.beta == null) return;
+  st.ori = { alpha: e.alpha, beta: e.beta, gamma: e.gamma, ok: true };
+}
+async function startSensors() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      await DeviceOrientationEvent.requestPermission();
+    }
+  } catch { /* 거절해도 계속 진행 */ }
+  window.addEventListener('deviceorientation', onOri);
+}
+// 카메라 기준 축(굴림=0 가정): 앞, 오른쪽, 위
+function cameraAxes(o) {
+  let f = forwardFrom(o);
+  const h = Math.hypot(f[0], f[1]);
+  const upW = [0, 0, 1];
+  const dot = f[2];
+  let up = [upW[0] - dot * f[0], upW[1] - dot * f[1], upW[2] - dot * f[2]];
+  const ul = Math.hypot(...up) || 1;
+  up = up.map((x) => x / ul);
+  const right = [f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]];
+  return { f, up, right, flat: h };
+}
+const bearingOf = (f) => Math.atan2(f[0], f[1]); // 북쪽 기준 시계 방향(라디안)
+
+// ---------- AI 모델 ----------
+async function getModel() {
+  if (st.model) return st.model;
+  if (st.loading) return st.loading;
+  st.loading = (async () => {
+    const files = {};
+    const progress = (p) => {
+      if (p.status === 'progress' && p.total) {
+        files[p.file] = [p.loaded, p.total];
+        let a = 0, b = 0;
+        for (const [l, t] of Object.values(files)) { a += l; b += t; }
+        $('bar').classList.add('show');
+        $('barFill').style.width = ((a / b) * 100).toFixed(1) + '%';
+        setStatus('AI 모델 받는 중 ' + (a / 1e6).toFixed(0) + ' / ' + (b / 1e6).toFixed(0) + ' MB');
+      }
+    };
+    let adapter = null;
+    try { adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null; } catch { adapter = null; }
+    const tries = [];
+    if (adapter) tries.push({ device: 'webgpu', dtype: 'fp32' });
+    tries.push({ device: 'wasm', dtype: 'q8' });
+    let lastErr;
+    for (const opt of tries) {
+      try {
+        setStatus('AI 모델 준비 중… (' + (opt.device === 'webgpu' ? '그래픽칩' : 'CPU') + ')');
+        const m = await pipeline('depth-estimation', MODEL, { ...opt, progress_callback: progress });
+        st.model = m;
+        st.device = opt.device + '/' + opt.dtype;
+        $('kModel').textContent = opt.device === 'webgpu' ? '그래픽칩(WebGPU)' : 'CPU(WASM)';
+        $('bar').classList.remove('show');
+        fixInputSize();
+        return m;
+      } catch (e) { lastErr = e; console.warn('모델 실패', opt, e); }
+    }
+    st.loading = null;
+    throw lastErr;
+  })();
+  return st.loading;
+}
+function fixInputSize() {
+  // 이 모델은 518×518 입력만 받는다 → 비율을 무시하고 정사각형으로 맞춘다
+  // (결과 깊이는 원래 비율로 다시 늘려서 돌려준다)
+  const ip = st.model && st.model.processor && st.model.processor.image_processor;
+  if (!ip) return;
+  ip.size = { height: 518, width: 518 };
+  ip.keep_aspect_ratio = false;
+  if (ip.config) { ip.config.keep_aspect_ratio = false; ip.config.size = { height: 518, width: 518 }; }
+}
+
+// ---------- 카메라 ----------
+const work = document.createElement('canvas');
+async function startCamera() {
+  st.stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false,
+  });
+  const v = $('video');
+  v.srcObject = st.stream;
+  await v.play();
+}
+function grabFrame() {
+  const v = $('video');
+  const s = Math.min(1, 384 / Math.max(v.videoWidth, v.videoHeight));
+  work.width = Math.round(v.videoWidth * s);
+  work.height = Math.round(v.videoHeight * s);
+  work.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, work.width, work.height);
+}
+
+// ---------- 한 장 처리 ----------
+async function processOnce() {
+  const ori = { ...st.ori }; // 찍는 순간의 방향을 기억한다
+  grabFrame();
+  const t0 = performance.now();
+  let img;
+  try { img = RawImage.fromCanvas(work); }
+  catch { img = await RawImage.fromBlob(await new Promise((r) => work.toBlob(r, 'image/png'))); }
+  const out = await st.model(img);
+  const pd = out.predicted_depth;
+  const h = pd.dims[pd.dims.length - 2], w = pd.dims[pd.dims.length - 1];
+  const depth = pd.data;
+  st.ms = performance.now() - t0;
+  st.fps = st.fps ? st.fps * 0.7 + (1000 / st.ms) * 0.3 : 1000 / st.ms;
+  drawDepthView(depth, w, h);
+
+  const axes = cameraAxes(ori);
+  if (Math.abs(axes.f[2]) > 0.85) { setStatus('너무 아래(위)를 보고 있습니다. 앞을 보게 들어 주세요.', 'warn'); return; }
+  integrate(depth, w, h, axes);
+  st.frames++;
+}
+
+function drawDepthView(depth, w, h) {
+  const c = $('depthView');
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const g = c.getContext('2d');
+  const im = g.createImageData(w, h);
+  const maxR = Number($('range').value);
+  for (let i = 0; i < w * h; i++) {
+    const u = Math.max(0, Math.min(1, 1 - depth[i] / maxR));
+    im.data[i * 4] = 255 * Math.min(1, u * 1.6);
+    im.data[i * 4 + 1] = 255 * Math.max(0, u * 1.4 - 0.4);
+    im.data[i * 4 + 2] = 80 * (1 - u);
+    im.data[i * 4 + 3] = 255;
+  }
+  g.putImageData(im, 0, 0);
+}
+
+// ---------- 지도에 쌓기 ----------
+function cellOf(x, y) {
+  const cx = Math.floor(N / 2 + x / CELL), cy = Math.floor(N / 2 - y / CELL);
+  if (cx < 0 || cy < 0 || cx >= N || cy >= N) return -1;
+  return cy * N + cx;
+}
+
+function integrate(depth, w, h, axes) {
+  const { f, up, right } = axes;
+  const fov = (Number($('fov').value) * Math.PI) / 180;
+  const fl = w / 2 / Math.tan(fov / 2);
+  const maxR = Number($('range').value);
+  const step = Math.max(1, Math.round(w / 160));
+
+  // 1) 점들을 세계 좌표로 바꾸고, 바닥 높이를 추정한다
+  const pts = [];
+  const hist = new Int32Array(100); // -2.0m ~ 0m, 2cm 칸
+  for (let v = 0; v < h; v += step) {
+    const yc = (v - h / 2) / fl;
+    for (let u = 0; u < w; u += step) {
+      const Z = depth[v * w + u];
+      if (!(Z > 0.25 && Z < maxR + 1)) continue;
+      const xc = (u - w / 2) / fl;
+      const X = Z * (f[0] + xc * right[0] - yc * up[0]);
+      const Y = Z * (f[1] + xc * right[1] - yc * up[1]);
+      const H = Z * (f[2] + xc * right[2] - yc * up[2]);
+      pts.push(u, X, Y, H);
+      if (H > -2 && H < -0.4) hist[Math.floor((H + 2) / 0.02)]++;
+    }
+  }
+  // 바닥 = 낮은 높이에서 점이 가장 많이 몰린 곳
+  let best = -1, bestN = 0;
+  for (let i = 0; i < 100; i++) {
+    const n = hist[i] + (hist[i - 1] || 0) + (hist[i + 1] || 0);
+    if (n > bestN) { bestN = n; best = i; }
+  }
+  if (best >= 0 && bestN > pts.length / 4 * 0.04) {
+    const camH = -(-2 + (best + 0.5) * 0.02);
+    st.camH = st.camHn < 3 ? camH : st.camH * 0.85 + camH * 0.15;
+    st.camHn++;
+  }
+  const floorZ = -st.camH;
+
+  // 2) 열(세로줄)마다 가장 가까운 물체와 가장 먼 바닥을 찾는다
+  const nearObs = new Map(); // u → [dist, x, y]
+  const farFloor = new Map();
+  const fid = ++st.frameId;
+  const hits = [];
+  for (let i = 0; i < pts.length; i += 4) {
+    const u = pts[i], X = pts[i + 1], Y = pts[i + 2], H = pts[i + 3];
+    const r = Math.hypot(X, Y);
+    if (r > maxR) continue;
+    const rel = H - floorZ; // 바닥에서의 높이
+    if (rel < 0.12) {
+      const ff = farFloor.get(u);
+      if (!ff || r > ff[0]) farFloor.set(u, [r, X, Y]);
+    } else if (rel < 2.1) {
+      const c = cellOf(X, Y);
+      if (c < 0) continue;
+      if (st.stamp[c] !== fid) { st.stamp[c] = fid; hits.push(c); }
+      if (rel > st.maxH[c]) st.maxH[c] = rel;
+      const no = nearObs.get(u);
+      if (!no || r < no[0]) nearObs.set(u, [r, X, Y]);
+    }
+  }
+
+  // 3) 카메라에서 물체(또는 바닥 끝)까지는 비어 있다 → 밝게
+  const freeStamp = -fid;
+  const carve = (tx, ty, dist, stopShort) => {
+    const len = Math.max(0, dist - stopShort);
+    const n = Math.ceil(len / (CELL * 0.8));
+    const ux = tx / (dist || 1), uy = ty / (dist || 1);
+    for (let k = 1; k <= n; k++) {
+      const s = (k / n) * len;
+      const c = cellOf(ux * s, uy * s);
+      if (c < 0 || st.stamp[c] === fid || st.stamp[c] === freeStamp) continue;
+      st.stamp[c] = freeStamp;
+      st.logOdds[c] = Math.max(LMIN, st.logOdds[c] - MISS);
+    }
+  };
+  const cols = new Set([...nearObs.keys(), ...farFloor.keys()]);
+  for (const u of cols) {
+    const o = nearObs.get(u), fl2 = farFloor.get(u);
+    if (o) carve(o[1], o[2], o[0], 0.12);
+    else if (fl2) carve(fl2[1], fl2[2], fl2[0], 0);
+  }
+  for (const c of hits) st.logOdds[c] = Math.min(LMAX, st.logOdds[c] + HIT);
+}
+
+// ---------- 그리기 ----------
+const mapCv = $('map');
+const cellCv = document.createElement('canvas');
+cellCv.width = N; cellCv.height = N;
+const cellCtx = cellCv.getContext('2d');
+const cellImg = cellCtx.createImageData(N, N);
+
+function renderCells() {
+  const d = cellImg.data, useH = $('heightColor').checked;
+  for (let i = 0; i < N * N; i++) {
+    const L = st.logOdds[i];
+    let r, g, b;
+    if (L === 0) { r = 217; g = 221; b = 226; } // 모름
+    else if (L < 0) { const t = Math.min(1, -L / 1.5); r = 217 + (247 - 217) * t; g = 221 + (248 - 221) * t; b = 226 + (250 - 226) * t; } // 빈 곳
+    else {
+      const t = Math.min(1, L / 3.5); // 물체 확신도
+      const low = useH && st.maxH[i] < 1.1;
+      const tr = low ? 176 : 27, tg = low ? 84 : 36, tb = low ? 18 : 48;
+      r = 217 + (tr - 217) * t; g = 221 + (tg - 221) * t; b = 226 + (tb - 226) * t;
+    }
+    d[i * 4] = r; d[i * 4 + 1] = g; d[i * 4 + 2] = b; d[i * 4 + 3] = 255;
+  }
+  cellCtx.putImageData(cellImg, 0, 0);
+}
+
+function drawMap() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.round(mapCv.clientWidth * dpr), H = Math.round(mapCv.clientHeight * dpr);
+  if (mapCv.width !== W || mapCv.height !== H) { mapCv.width = W; mapCv.height = H; }
+  const g = mapCv.getContext('2d');
+  const scale = Math.min(W, H) / N; // 화면 px / 칸
+  const axes = cameraAxes(st.ori);
+  const heading = st.ori.ok ? bearingOf(axes.f) : 0;
+  const ref = st.heading0 == null ? heading : st.heading0;
+  const rot = $('headUp').checked ? -heading : -ref; // 지도를 돌리는 각도
+
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#d9dde2';
+  g.fillRect(0, 0, W, H);
+  g.save();
+  g.translate(W / 2, H / 2);
+  g.rotate(rot);
+  g.imageSmoothingEnabled = true;
+  g.drawImage(cellCv, (-N / 2) * scale, (-N / 2) * scale, N * scale, N * scale);
+
+  // 1m 격자
+  g.strokeStyle = 'rgba(30,40,55,0.12)';
+  g.lineWidth = 1 * dpr;
+  const m = 1 / CELL * scale;
+  const half = (N / 2) * scale;
+  for (let k = -Math.floor(N * CELL / 2); k <= N * CELL / 2; k++) {
+    g.beginPath(); g.moveTo(k * m, -half); g.lineTo(k * m, half); g.stroke();
+    g.beginPath(); g.moveTo(-half, k * m); g.lineTo(half, k * m); g.stroke();
+  }
+  // 보는 방향 부채꼴
+  const fov = (Number($('fov').value) * Math.PI) / 180;
+  const reach = Number($('range').value) * m;
+  const a0 = heading - Math.PI / 2; // 캔버스는 동쪽이 0rad, 북쪽이 -90°
+  g.fillStyle = 'rgba(54,214,195,0.16)';
+  g.strokeStyle = 'rgba(20,150,135,0.7)';
+  g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, reach, a0 - fov / 2, a0 + fov / 2); g.closePath(); g.fill(); g.stroke();
+  g.restore();
+
+  // 나(가운데 점)
+  g.fillStyle = '#0e8f80';
+  g.beginPath(); g.arc(W / 2, H / 2, 7 * dpr, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#fff'; g.lineWidth = 2 * dpr; g.stroke();
+
+  // 축척
+  g.fillStyle = 'rgba(20,28,38,0.8)';
+  g.fillRect(12 * dpr, H - 22 * dpr, m, 4 * dpr);
+  g.font = 12 * dpr + 'px Consolas, monospace';
+  g.fillText('1 m', 12 * dpr, H - 28 * dpr);
+
+  $('kHeading').textContent = st.ori.ok ? ((((heading - ref) * 180) / Math.PI + 360) % 360).toFixed(0) + '°' : '센서 없음';
+  $('kHeight').textContent = st.camHn ? st.camH.toFixed(2) + ' m' : '—';
+  $('kFps').textContent = st.ms ? (1000 / st.ms).toFixed(1) + ' 장/초' : '—';
+}
+
+function frameLoop() {
+  if (st.frames !== st.lastRendered) { renderCells(); st.lastRendered = st.frames; }
+  drawMap();
+  requestAnimationFrame(frameLoop);
+}
+requestAnimationFrame(frameLoop);
+
+// ---------- 시작 / 정지 ----------
+async function start() {
+  if (st.running) { stop(); return; }
+  if (!window.isSecureContext) { setStatus('https 주소로 열어야 카메라를 쓸 수 있습니다.', 'bad'); return; }
+  try {
+    await startSensors();
+    await startCamera();
+  } catch (e) {
+    setStatus('카메라를 쓸 수 없습니다: ' + (e && e.message ? e.message : e), 'bad');
+    return;
+  }
+  st.running = true;
+  $('startBtn').textContent = '멈추기';
+  $('startBtn').className = 'btn stop';
+  try { await getModel(); } catch (e) { setStatus('AI 모델을 못 불러왔습니다: ' + e.message, 'bad'); stop(); return; }
+  await new Promise((r) => setTimeout(r, 300));
+  st.heading0 = st.ori.ok ? bearingOf(forwardFrom(st.ori)) : 0;
+  if (!st.ori.ok) setStatus('방향 센서가 없습니다. 한 방향만 그려집니다.', 'warn');
+  else setStatus('그리는 중. 제자리에서 천천히 돌아 보세요.', 'ok');
+  while (st.running) {
+    try { await processOnce(); } catch (e) { console.error(e); setStatus('처리 오류: ' + e.message, 'bad'); break; }
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+function stop() {
+  st.running = false;
+  if (st.stream) st.stream.getTracks().forEach((t) => t.stop());
+  st.stream = null;
+  $('video').srcObject = null;
+  $('startBtn').textContent = '시작';
+  $('startBtn').className = 'btn primary';
+  setStatus('멈췄습니다. 지도는 남아 있습니다.');
+}
+
+$('startBtn').addEventListener('click', start);
+$('clearBtn').addEventListener('click', () => {
+  st.logOdds.fill(0); st.maxH.fill(0); st.frames++;
+  st.heading0 = st.ori.ok ? bearingOf(forwardFrom(st.ori)) : 0;
+});
+$('range').addEventListener('input', (e) => { $('rangeVal').textContent = Number(e.target.value).toFixed(1) + ' m'; });
+$('fov').addEventListener('input', (e) => { $('fovVal').textContent = e.target.value + '°'; });
+$('heightColor').addEventListener('change', () => { st.frames++; });
+
+if (new URLSearchParams(location.search).has('autotest')) start();
+</script>
+</body>
+</html>
